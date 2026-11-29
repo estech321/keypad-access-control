@@ -28,6 +28,9 @@ RGB_BLUE_PIN = 18
 # Buzzer pin with PWM capability
 BUZZER_PIN = 19
 
+# Solenoid door lock (fail-safe: HIGH to unlock, LOW to lock)
+SOLENOID_PIN = 5
+
 # --- Access control settings ----------------------------------------------
 CONFIG_FILE = "access_config.json"
 DEFAULT_CONFIG = {
@@ -69,7 +72,27 @@ buzzer = machine.PWM(machine.Pin(BUZZER_PIN))
 buzzer.freq(1000)
 buzzer.duty_u16(0)  # Off by default
 
-reader = MFRC522(spi_id=0, sck=2, miso=4, mosi=3, cs=1, rst=0)
+# Solenoid setup (fail-secure: HIGH = unlock/retract, LOW = lock/extend)
+solenoid = machine.Pin(SOLENOID_PIN, machine.Pin.OUT)
+solenoid.value(0)  # Start locked
+utime.sleep_ms(100)  # Stabilize pin before proceeding
+# Verify solenoid is LOW (locked)
+for _ in range(3):
+    solenoid.value(0)
+    utime.sleep_ms(50)
+
+reader = MFRC522(spi_id=0, sck=2, miso=4, mosi=3, cs=1, rst=0) # Initialize RFID reader with specified pins
+
+# --- Solenoid control helpers -----------------------------------------------
+
+def unlock_door():
+    """Activate solenoid to unlock the door (retract)."""
+    solenoid.value(1)
+
+
+def lock_door():
+    """Deactivate solenoid to lock the door (extend spring)."""
+    solenoid.value(0)
 
 # --- Storage helpers (encrypted JSON) --------------------------------------
 
@@ -137,7 +160,7 @@ def save_config(config):
     try:
         plaintext = json.dumps(config).encode("utf-8")
         encrypted = encrypt_bytes(plaintext)
-        wrapper = {"v": 1, "data": ubinascii.b2a_base64(encrypted, newline=False).decode("ascii")}
+        wrapper = {"v": 1, "data": ubinascii.b2a_base64(encrypted, newline=False).decode("ascii")} # type: ignore
         with open(CONFIG_FILE, "w") as f:
             json.dump(wrapper, f)
         return True
@@ -518,8 +541,10 @@ while True:
         elif terminator == "#" and is_valid_access_pin(pin):
             print("Access granted. Unlocking door...")
             beep_valid()
+            unlock_door()  # Retract solenoid
             led_green()  # Green when access granted
             utime.sleep(5)
+            lock_door()  # Retract solenoid back
             blink_rgb(led_green, 2, 100)
             led_red()
             state = "idle"

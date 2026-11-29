@@ -6,4 +6,5 @@ __pycache__/
 # macOS & VS Code
 .DS_Store
 .vscode/
+*.code-workspace
 
